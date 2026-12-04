@@ -24,6 +24,7 @@
   .cartoes { display: flex; gap: 4vmin; }
   .cartao { appearance: none; border: 0; padding: 0; width: min(40vw, 60vh); background: #fff; color: #1d2b17; border-radius: 4vmin;
     overflow: hidden; box-shadow: 0 1.4vmin 0 rgba(0,0,0,.25); cursor: pointer; text-align: center; font: inherit; }
+  .versao { position: absolute; right: 2vmin; bottom: 1.5vmin; margin: 0; font-size: 13px; opacity: .7; }
   .cartao:active { transform: translateY(.8vmin); box-shadow: 0 .6vmin 0 rgba(0,0,0,.25); }
   .cartao svg { display: block; width: 100%; aspect-ratio: 1.6; }
   .cartao b { display: block; font-size: clamp(20px, 5vmin, 44px); margin: 2vmin 2vmin 0; }
@@ -68,6 +69,7 @@
 </svg><b>Patrulha do Rio</b><span>Voe pelo rio sem deixar o combustível acabar</span><small id="rec-rio"></small></button>
   </div>
   <p class="dica">Toque no jogo que você quer jogar</p>
+  <p class="versao">versão 04/12 19:50</p>
 </div>
 <canvas id="tela-aviao" class="jogo"></canvas>
 <canvas id="tela-rio" class="jogo"></canvas>
@@ -171,6 +173,7 @@ const Regras = {
 };
 
 /* ================= Som (gerado, sem arquivo) ================= */
+const GANHO = 2.6;   // volume geral dos efeitos
 const Som = {
   ac: null, mestre: null, ruido: null, ultimoEstouro: 0,
   ligado: armazem.getItem('aviao_som') !== '0',
@@ -181,8 +184,10 @@ const Som = {
         if (!AC) return;
         this.ac = new AC();
         this.mestre = this.ac.createGain();
-        this.mestre.gain.value = this.ligado ? 0.55 : 0;
-        this.mestre.connect(this.ac.destination);
+        this.mestre.gain.value = this.ligado ? 1 : 0;
+        const comp = this.ac.createDynamicsCompressor();
+        comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 4;
+        this.mestre.connect(comp); comp.connect(this.ac.destination);
         const n = this.ac.sampleRate, b = this.ac.createBuffer(1, n, n), d = b.getChannelData(0);
         for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
         this.ruido = b;
@@ -193,7 +198,7 @@ const Som = {
   alternar() {
     this.ligado = !this.ligado;
     armazem.setItem('aviao_som', this.ligado ? '1' : '0');
-    if (this.mestre) this.mestre.gain.value = this.ligado ? 0.55 : 0;
+    if (this.mestre) this.mestre.gain.value = this.ligado ? 1 : 0;
     if (this.ligado) this.bonus();
   },
   tom(f1, f2, dur, tipo, vol, atraso) {
@@ -204,7 +209,7 @@ const Som = {
       o.type = tipo;
       o.frequency.setValueAtTime(f1, t);
       if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
-      g.gain.setValueAtTime(vol, t);
+      g.gain.setValueAtTime(Math.min(1, vol * GANHO), t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(this.mestre);
       o.start(t); o.stop(t + dur + 0.03);
@@ -220,7 +225,7 @@ const Som = {
       s.buffer = this.ruido;
       f.type = 'lowpass'; f.frequency.setValueAtTime(freq, agora);
       f.frequency.exponentialRampToValueAtTime(80, agora + dur);
-      g.gain.setValueAtTime(vol, agora);
+      g.gain.setValueAtTime(Math.min(1, vol * GANHO), agora);
       g.gain.exponentialRampToValueAtTime(0.0001, agora + dur);
       s.connect(f); f.connect(g); g.connect(this.mestre);
       s.start(agora, Math.random() * 0.5); s.stop(agora + dur + 0.03);
@@ -918,15 +923,19 @@ let tPausa = 0;
 function pausar() { if (estado !== 'jogando') return; estado = 'pausa'; tPausa = 0; ativo = null; }
 function continuar() { estado = 'jogando'; ultimo = performance.now(); }
 function sairDoJogo() { irAbertura(); if (CFG) CFG.voltar(); }
-function botaoPausa() { return { x: 8.5 * S, y: 19.5 * S, r: 4.4 * S }; }
-function tocouBotaoPausa(p) { const b = botaoPausa(), dx = p.x - b.x, dy = p.y - b.y; return dx * dx + dy * dy < (b.r * 1.35) * (b.r * 1.35); }
+function botaoPausa() { return { x: 4 * S, y: 15 * S, w: 20 * S, h: 7.5 * S }; }
+function tocouBotaoPausa(p) {
+  const b = botaoPausa();
+  return p.x > b.x - 2 * S && p.x < b.x + b.w + 2 * S && p.y > b.y - 2 * S && p.y < b.y + b.h + 2 * S;
+}
 function desenharBotaoPausa() {
   const b = botaoPausa();
-  ctx.fillStyle = 'rgba(0,0,0,.42)'; circulo(b.x, b.y, b.r); ctx.fill();
-  ctx.lineWidth = 0.3 * S; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.stroke();
-  ctx.fillStyle = '#fff';
-  rr(ctx, b.x - 1.7 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
-  rr(ctx, b.x + 0.5 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; rr(ctx, b.x, b.y, b.w, b.h, 3.75 * S); ctx.fill();
+  ctx.lineWidth = 0.5 * S; ctx.strokeStyle = '#ffd54f'; ctx.stroke();
+  ctx.fillStyle = '#ffd54f';
+  rr(ctx, b.x + 3 * S, b.y + 2 * S, 1.2 * S, 3.5 * S, 0.3 * S); ctx.fill();
+  rr(ctx, b.x + 5.2 * S, b.y + 2 * S, 1.2 * S, 3.5 * S, 0.3 * S); ctx.fill();
+  texto('PAUSA', b.x + 13.2 * S, b.y + b.h / 2, 3.2 * S, '#fff');
 }
 function botoesPausa() {
   const w = Math.min(62 * S, L * 0.72), h = Math.max(9 * S, A * 0.1), x = L / 2 - w / 2;
@@ -1025,7 +1034,7 @@ irAbertura();
 requestAnimationFrame(quadro);
 
 /* ================= Acesso para teste ================= */
-if (CFG) CFG.registrar({ entrar: function () { ajustar(); irAbertura(); ultimo = performance.now(); } });
+if (CFG) CFG.registrar({ entrar: function () { Som.destravar(); ajustar(); irAbertura(); ultimo = performance.now(); } });
 window[CFG ? 'JOGO_' + NOME : 'JOGO'] = {
   Regras: Regras,
   info: () => ({ estado: estado, nivel: jog ? jog.nivel : null, pontos: pontos, tempo: tempo, L: L, A: A,
@@ -1086,6 +1095,7 @@ const Regras = {
 };
 
 /* ================= Som ================= */
+const GANHO = 2.6;   // volume geral dos efeitos
 const Som = {
   ac: null, mestre: null, ruido: null, ultimoEstouro: 0,
   ligado: armazem.getItem('aviao_som') !== '0',
@@ -1095,8 +1105,10 @@ const Som = {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         this.ac = new AC();
-        this.mestre = this.ac.createGain(); this.mestre.gain.value = this.ligado ? 0.55 : 0;
-        this.mestre.connect(this.ac.destination);
+        this.mestre = this.ac.createGain(); this.mestre.gain.value = this.ligado ? 1 : 0;
+        const comp = this.ac.createDynamicsCompressor();
+        comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 4;
+        this.mestre.connect(comp); comp.connect(this.ac.destination);
         const n = this.ac.sampleRate, b = this.ac.createBuffer(1, n, n), d = b.getChannelData(0);
         for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
         this.ruido = b;
@@ -1107,7 +1119,7 @@ const Som = {
   alternar() {
     this.ligado = !this.ligado;
     armazem.setItem('aviao_som', this.ligado ? '1' : '0');
-    if (this.mestre) this.mestre.gain.value = this.ligado ? 0.55 : 0;
+    if (this.mestre) this.mestre.gain.value = this.ligado ? 1 : 0;
     if (this.ligado) this.bonus();
   },
   tom(f1, f2, dur, tipo, vol, atraso) {
@@ -1116,7 +1128,7 @@ const Som = {
       const t = this.ac.currentTime + (atraso || 0), o = this.ac.createOscillator(), g = this.ac.createGain();
       o.type = tipo; o.frequency.setValueAtTime(f1, t);
       if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
-      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      g.gain.setValueAtTime(Math.min(1, vol * GANHO), t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(this.mestre); o.start(t); o.stop(t + dur + 0.03);
     } catch (e) {}
   },
@@ -1129,7 +1141,7 @@ const Som = {
       const s = this.ac.createBufferSource(), f = this.ac.createBiquadFilter(), g = this.ac.createGain();
       s.buffer = this.ruido; f.type = 'lowpass';
       f.frequency.setValueAtTime(freq, agora); f.frequency.exponentialRampToValueAtTime(80, agora + dur);
-      g.gain.setValueAtTime(vol, agora); g.gain.exponentialRampToValueAtTime(0.0001, agora + dur);
+      g.gain.setValueAtTime(Math.min(1, vol * GANHO), agora); g.gain.exponentialRampToValueAtTime(0.0001, agora + dur);
       s.connect(f); f.connect(g); g.connect(this.mestre);
       s.start(agora, Math.random() * 0.5); s.stop(agora + dur + 0.03);
     } catch (e) {}
@@ -1877,15 +1889,19 @@ let tPausa = 0;
 function pausar() { if (estado !== 'jogando') return; estado = 'pausa'; tPausa = 0; ativo = null; }
 function continuar() { estado = 'jogando'; ultimo = performance.now(); }
 function sairDoJogo() { irAbertura(); if (CFG) CFG.voltar(); }
-function botaoPausa() { return { x: 8.5 * S, y: 19.5 * S, r: 4.4 * S }; }
-function tocouBotaoPausa(p) { const b = botaoPausa(), dx = p.x - b.x, dy = p.y - b.y; return dx * dx + dy * dy < (b.r * 1.35) * (b.r * 1.35); }
+function botaoPausa() { return { x: 4 * S, y: 15 * S, w: 20 * S, h: 7.5 * S }; }
+function tocouBotaoPausa(p) {
+  const b = botaoPausa();
+  return p.x > b.x - 2 * S && p.x < b.x + b.w + 2 * S && p.y > b.y - 2 * S && p.y < b.y + b.h + 2 * S;
+}
 function desenharBotaoPausa() {
   const b = botaoPausa();
-  ctx.fillStyle = 'rgba(0,0,0,.42)'; circulo(b.x, b.y, b.r); ctx.fill();
-  ctx.lineWidth = 0.3 * S; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.stroke();
-  ctx.fillStyle = '#fff';
-  rr(ctx, b.x - 1.7 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
-  rr(ctx, b.x + 0.5 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; rr(ctx, b.x, b.y, b.w, b.h, 3.75 * S); ctx.fill();
+  ctx.lineWidth = 0.5 * S; ctx.strokeStyle = '#ffd54f'; ctx.stroke();
+  ctx.fillStyle = '#ffd54f';
+  rr(ctx, b.x + 3 * S, b.y + 2 * S, 1.2 * S, 3.5 * S, 0.3 * S); ctx.fill();
+  rr(ctx, b.x + 5.2 * S, b.y + 2 * S, 1.2 * S, 3.5 * S, 0.3 * S); ctx.fill();
+  texto('PAUSA', b.x + 13.2 * S, b.y + b.h / 2, 3.2 * S, '#fff');
 }
 function botoesPausa() {
   const w = Math.min(62 * S, L * 0.72), h = Math.max(9 * S, A * 0.1), x = L / 2 - w / 2;
@@ -1972,7 +1988,7 @@ for (let i = 0; i < 3; i++) nuvens.push({ x: aleat(0, L), y: aleat(-A, A), esc: 
 irAbertura();
 requestAnimationFrame(quadro);
 
-if (CFG) CFG.registrar({ entrar: function () { ajustar(); irAbertura(); ultimo = performance.now(); } });
+if (CFG) CFG.registrar({ entrar: function () { Som.destravar(); ajustar(); irAbertura(); ultimo = performance.now(); } });
 window[CFG ? 'JOGO_' + NOME : 'JOGO'] = {
   Regras: Regras,
   info: () => ({ estado: estado, nivel: jog ? jog.nivel : null, pontos: pontos, comb: +comb.toFixed(3), secao: secao, dist: Math.round(dist),
