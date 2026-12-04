@@ -25,6 +25,12 @@
   .cartao { appearance: none; border: 0; padding: 0; width: min(40vw, 60vh); background: #fff; color: #1d2b17; border-radius: 4vmin;
     overflow: hidden; box-shadow: 0 1.4vmin 0 rgba(0,0,0,.25); cursor: pointer; text-align: center; font: inherit; }
   .versao { position: absolute; right: 2vmin; bottom: 1.5vmin; margin: 0; font-size: 13px; opacity: .7; }
+  #atualizar { position: absolute; top: 2.5vmin; right: 2.5vmin; appearance: none; border: 2px solid #ffd54f; border-radius: 999px;
+    background: rgba(0,0,0,.35); color: #fff; font: 700 clamp(15px, 3vmin, 24px) system-ui, Roboto, Arial, sans-serif;
+    padding: 1.4vmin 3.2vmin; cursor: pointer; }
+  #atualizar:active { transform: translateY(2px); }
+  #aviso-atualizar { position: absolute; top: 11vmin; right: 2.5vmin; margin: 0; font-size: clamp(14px, 2.6vmin, 20px);
+    background: rgba(0,0,0,.45); padding: 1vmin 2.4vmin; border-radius: 2vmin; display: none; }
   .cartao:active { transform: translateY(.8vmin); box-shadow: 0 .6vmin 0 rgba(0,0,0,.25); }
   .cartao svg { display: block; width: 100%; aspect-ratio: 1.6; }
   .cartao b { display: block; font-size: clamp(20px, 5vmin, 44px); margin: 2vmin 2vmin 0; }
@@ -39,6 +45,8 @@
 </head>
 <body>
 <div id="menu">
+  <button id="atualizar">&#8635; Atualizar</button>
+  <p id="aviso-atualizar"></p>
   <h1>Escolha o jogo</h1>
   <div class="cartoes">
     <button class="cartao" data-jogo="aviao"><svg preserveAspectRatio="xMidYMid slice" viewBox="-60 -60 120 120" aria-hidden="true">
@@ -69,7 +77,7 @@
 </svg><b>Patrulha do Rio</b><span>Voe pelo rio sem deixar o combustível acabar</span><small id="rec-rio"></small></button>
   </div>
   <p class="dica">Toque no jogo que você quer jogar</p>
-  <p class="versao">versão 04/12 19:50</p>
+  <p class="versao">versão 04/12 19:54</p>
 </div>
 <canvas id="tela-aviao" class="jogo"></canvas>
 <canvas id="tela-rio" class="jogo"></canvas>
@@ -104,6 +112,31 @@ window.JOGOS_CFG = (function () {
   for (const b of document.querySelectorAll('.cartao')) b.addEventListener('click', function () { telaCheia(); mostrar(b.dataset.jogo); });
   menu.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   for (const n of nomes) cfg[n] = { tela: 'tela-' + n, ativo: function () { return atual === n; }, voltar: function () { mostrar(null); }, registrar: function (o) { reg[n] = o; } };
+  // botão Atualizar: busca a versão nova na internet e recarrega
+  const aviso = document.getElementById('aviso-atualizar');
+  function avisar(t) { aviso.textContent = t; aviso.style.display = t ? 'block' : 'none'; }
+  document.getElementById('atualizar').addEventListener('click', async function () {
+    avisar('Procurando versão nova...');
+    try {
+      if (navigator.onLine === false) throw new Error('sem rede');
+      const resp = await fetch('index.html?checar=' + Date.now(), { cache: 'no-store' });
+      if (!resp.ok) throw new Error('falhou');
+    } catch (e) {
+      if (location.protocol === 'http:' || location.protocol === 'https:') {
+        avisar('Sem internet. Ligue o Wi-Fi e toque de novo.');
+        setTimeout(function () { avisar(''); }, 5000);
+        return;
+      }
+    }
+    try {
+      if ('serviceWorker' in navigator) {
+        const r = await navigator.serviceWorker.getRegistration();
+        if (r) await r.update();
+      }
+    } catch (e) {}
+    avisar('Atualizando...');
+    setTimeout(function () { location.reload(); }, 400);
+  });
   recordes();
   return cfg;
 })();
