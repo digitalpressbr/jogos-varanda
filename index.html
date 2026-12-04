@@ -511,6 +511,7 @@ function explodir(x, y, cor, n, forca) {
 
 /* ================= Atualização ================= */
 function atualizar(dt) {
+  if (estado === 'pausa') { tPausa += dt; if (tPausa > 120) sairDoJogo(); return; }
   tEstado += dt;
   rolagem += A * 0.07 * dt;
   if (tremor > 0) tremor = Math.max(0, tremor - dt);
@@ -887,13 +888,15 @@ function desenhar(hora) {
   }
   ctx.globalAlpha = 1;
 
-  if (estado === 'jogando') desenharHUD();
+  if (estado === 'jogando' || estado === 'pausa') desenharHUD();
   if (aviso && estado === 'jogando') {
     const a = aviso.t < 0.15 ? aviso.t / 0.15 : Math.max(0, 1 - (aviso.t - 1.1) / 0.6);
     ctx.globalAlpha = Math.min(1, a);
     texto(aviso.texto, L / 2, A * 0.42, 7 * S * (1 + Math.max(0, 0.15 - aviso.t)), aviso.cor);
     ctx.globalAlpha = 1;
   }
+  if (estado === 'jogando') desenharBotaoPausa();
+  if (estado === 'pausa') desenharPausa(hora);
   if (estado === 'abertura') desenharAbertura(hora);
   if (estado === 'fim') desenharFim(hora);
 }
@@ -908,6 +911,43 @@ function desenharVoltar() {
 function tocouVoltar(p) {
   const b = botaoVoltar();
   return p.x > b.x - 2 * S && p.x < b.x + b.w + 2 * S && p.y > b.y - 2 * S && p.y < b.y + b.h + 2 * S;
+}
+
+/* ================= Pausa ================= */
+let tPausa = 0;
+function pausar() { if (estado !== 'jogando') return; estado = 'pausa'; tPausa = 0; ativo = null; }
+function continuar() { estado = 'jogando'; ultimo = performance.now(); }
+function sairDoJogo() { irAbertura(); if (CFG) CFG.voltar(); }
+function botaoPausa() { return { x: 8.5 * S, y: 19.5 * S, r: 4.4 * S }; }
+function tocouBotaoPausa(p) { const b = botaoPausa(), dx = p.x - b.x, dy = p.y - b.y; return dx * dx + dy * dy < (b.r * 1.35) * (b.r * 1.35); }
+function desenharBotaoPausa() {
+  const b = botaoPausa();
+  ctx.fillStyle = 'rgba(0,0,0,.42)'; circulo(b.x, b.y, b.r); ctx.fill();
+  ctx.lineWidth = 0.3 * S; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.stroke();
+  ctx.fillStyle = '#fff';
+  rr(ctx, b.x - 1.7 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
+  rr(ctx, b.x + 0.5 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
+}
+function botoesPausa() {
+  const w = Math.min(62 * S, L * 0.72), h = Math.max(9 * S, A * 0.1), x = L / 2 - w / 2;
+  return [
+    { x: x, y: A * 0.36, w: w, h: h, texto: 'CONTINUAR', cor: '#43a047', acao: continuar },
+    { x: x, y: A * 0.36 + h * 1.35, w: w, h: h, texto: 'RECOMEÇAR', cor: '#1e88e5', acao: iniciar },
+    { x: x, y: A * 0.36 + h * 2.7, w: w, h: h, texto: 'SAIR DO JOGO', cor: '#e53935', acao: sairDoJogo }
+  ];
+}
+function desenharPausa(hora) {
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, L, A);
+  texto('PAUSADO', L / 2, A * 0.22, 10 * S, '#ffd54f');
+  for (const b of botoesPausa()) {
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; rr(ctx, b.x, b.y + 0.8 * S, b.w, b.h, 2.5 * S); ctx.fill();
+    ctx.fillStyle = b.cor; rr(ctx, b.x, b.y, b.w, b.h, 2.5 * S); ctx.fill();
+    texto(b.texto, b.x + b.w / 2, b.y + b.h / 2, Math.min(5 * S, b.h * 0.5), '#fff');
+  }
+}
+function tocarPausa(p) {
+  if (tPausa < 0.25) return;
+  for (const b of botoesPausa()) if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { b.acao(); return; }
 }
 
 /* ================= Toque ================= */
@@ -941,6 +981,8 @@ tela.addEventListener('pointerdown', function (e) {
   e.preventDefault();
   Som.destravar(); telaCheia(); manterTelaAcesa();
   const p = posicao(e);
+  if (estado === 'pausa') { tocarPausa(p); return; }
+  if (estado === 'jogando' && tocouBotaoPausa(p)) { pausar(); return; }
   if (estado === 'abertura' || estado === 'fim') {
     if (CFG && tocouVoltar(p)) { CFG.voltar(); return; }
     if (tocouBotaoSom(p)) { Som.alternar(); return; }
@@ -962,6 +1004,7 @@ tela.addEventListener('pointerup', soltar);
 tela.addEventListener('pointercancel', soltar);
 tela.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', function () {
+  if (document.hidden && estado === 'jogando') pausar();
   if (!document.hidden) { ultimo = performance.now(); manterTelaAcesa(); }
 });
 window.addEventListener('resize', ajustar);
@@ -1348,6 +1391,7 @@ function fimDeJogo(motivo) {
 
 /* ================= Atualização ================= */
 function atualizar(dt) {
+  if (estado === 'pausa') { tPausa += dt; if (tPausa > 120) sairDoJogo(); return; }
   tEstado += dt;
   if (tremor > 0) tremor = Math.max(0, tremor - dt);
   for (const n of nuvens) { n.y += A * n.vel * dt; if (n.y > A + 20 * S) { n.y = -20 * S; n.x = aleat(0, L); } }
@@ -1803,13 +1847,15 @@ function desenhar(hora) {
 
   for (const t of textos) { ctx.globalAlpha = Math.max(0, Math.min(1, t.vida / 0.4)); texto(t.t, t.x, t.y, t.tam * S, t.cor); }
   ctx.globalAlpha = 1;
-  if (estado === 'jogando') desenharHUD(hora);
+  if (estado === 'jogando' || estado === 'pausa') desenharHUD(hora);
   if (aviso && estado === 'jogando') {
     const a = aviso.t < 0.15 ? aviso.t / 0.15 : Math.max(0, 1 - (aviso.t - 1.1) / 0.6);
     ctx.globalAlpha = Math.min(1, a);
     texto(aviso.texto, L / 2, A * 0.4, 7 * S * (1 + Math.max(0, 0.15 - aviso.t)), aviso.cor);
     ctx.globalAlpha = 1;
   }
+  if (estado === 'jogando') desenharBotaoPausa();
+  if (estado === 'pausa') desenharPausa(hora);
   if (estado === 'abertura') desenharAbertura(hora);
   if (estado === 'fim') desenharFim(hora);
 }
@@ -1824,6 +1870,43 @@ function desenharVoltar() {
 function tocouVoltar(p) {
   const b = botaoVoltar();
   return p.x > b.x - 2 * S && p.x < b.x + b.w + 2 * S && p.y > b.y - 2 * S && p.y < b.y + b.h + 2 * S;
+}
+
+/* ================= Pausa ================= */
+let tPausa = 0;
+function pausar() { if (estado !== 'jogando') return; estado = 'pausa'; tPausa = 0; ativo = null; }
+function continuar() { estado = 'jogando'; ultimo = performance.now(); }
+function sairDoJogo() { irAbertura(); if (CFG) CFG.voltar(); }
+function botaoPausa() { return { x: 8.5 * S, y: 19.5 * S, r: 4.4 * S }; }
+function tocouBotaoPausa(p) { const b = botaoPausa(), dx = p.x - b.x, dy = p.y - b.y; return dx * dx + dy * dy < (b.r * 1.35) * (b.r * 1.35); }
+function desenharBotaoPausa() {
+  const b = botaoPausa();
+  ctx.fillStyle = 'rgba(0,0,0,.42)'; circulo(b.x, b.y, b.r); ctx.fill();
+  ctx.lineWidth = 0.3 * S; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.stroke();
+  ctx.fillStyle = '#fff';
+  rr(ctx, b.x - 1.7 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
+  rr(ctx, b.x + 0.5 * S, b.y - 2 * S, 1.2 * S, 4 * S, 0.3 * S); ctx.fill();
+}
+function botoesPausa() {
+  const w = Math.min(62 * S, L * 0.72), h = Math.max(9 * S, A * 0.1), x = L / 2 - w / 2;
+  return [
+    { x: x, y: A * 0.36, w: w, h: h, texto: 'CONTINUAR', cor: '#43a047', acao: continuar },
+    { x: x, y: A * 0.36 + h * 1.35, w: w, h: h, texto: 'RECOMEÇAR', cor: '#1e88e5', acao: iniciar },
+    { x: x, y: A * 0.36 + h * 2.7, w: w, h: h, texto: 'SAIR DO JOGO', cor: '#e53935', acao: sairDoJogo }
+  ];
+}
+function desenharPausa(hora) {
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, L, A);
+  texto('PAUSADO', L / 2, A * 0.22, 10 * S, '#ffd54f');
+  for (const b of botoesPausa()) {
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; rr(ctx, b.x, b.y + 0.8 * S, b.w, b.h, 2.5 * S); ctx.fill();
+    ctx.fillStyle = b.cor; rr(ctx, b.x, b.y, b.w, b.h, 2.5 * S); ctx.fill();
+    texto(b.texto, b.x + b.w / 2, b.y + b.h / 2, Math.min(5 * S, b.h * 0.5), '#fff');
+  }
+}
+function tocarPausa(p) {
+  if (tPausa < 0.25) return;
+  for (const b of botoesPausa()) if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { b.acao(); return; }
 }
 
 /* ================= Toque ================= */
@@ -1848,6 +1931,8 @@ tela.addEventListener('pointerdown', function (e) {
   e.preventDefault();
   Som.destravar(); telaCheia(); manterTelaAcesa();
   const p = posicao(e);
+  if (estado === 'pausa') { tocarPausa(p); return; }
+  if (estado === 'jogando' && tocouBotaoPausa(p)) { pausar(); return; }
   if (estado === 'abertura' || estado === 'fim') {
     if (CFG && tocouVoltar(p)) { CFG.voltar(); return; }
     if (tocouBotaoSom(p)) { Som.alternar(); return; }
@@ -1868,7 +1953,8 @@ function soltar(e) { if (e.pointerId === ativo) ativo = null; }
 tela.addEventListener('pointerup', soltar);
 tela.addEventListener('pointercancel', soltar);
 tela.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('visibilitychange', function () { if (!document.hidden) { ultimo = performance.now(); manterTelaAcesa(); } });
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden && estado === 'jogando') pausar(); if (!document.hidden) { ultimo = performance.now(); manterTelaAcesa(); } });
 window.addEventListener('resize', ajustar);
 window.addEventListener('orientationchange', () => setTimeout(ajustar, 250));
 
@@ -1901,7 +1987,15 @@ window[CFG ? 'JOGO_' + NOME : 'JOGO'] = {
 })();
 </script>
 <script>
-if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }
+if ('serviceWorker' in navigator) {
+  var tinhaVersao = !!navigator.serviceWorker.controller, recarregou = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!tinhaVersao || recarregou) return; recarregou = true; location.reload();
+  });
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').then(function (r) { r.update(); }).catch(function () {});
+  });
+}
 </script>
 </body>
 </html>
